@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Pour Sheryne — Pixel Love</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b1020;--panel:#0f1724;--accent:#ff5fa8;--muted:#9fb4c8}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;color:#e6eef6;background:linear-gradient(180deg,#050615 0%, #071329 70%);}
+.wrap{max-width:980px;margin:22px auto;padding:14px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));border-radius:10px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+header{display:flex;align-items:center;gap:12px}
+header h1{margin:0;font-size:18px}
+.controls{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.card{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.02)}
+.card label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+#gameContainer{display:flex;gap:14px;margin-top:16px}
+#gameArea{background:linear-gradient(180deg,#071229,#041226);border-radius:8px;padding:10px;flex:1;display:flex;flex-direction:column}
+canvas{background:#071229;border-radius:6px;display:block;width:100%;height:auto}
+.sidebar{width:300px;flex-shrink:0}
+.stats{display:flex;flex-direction:column;gap:8px}
+.btn{background:var(--accent);border:none;padding:8px 12px;border-radius:6px;color:white;cursor:pointer;font-family:'Press Start 2P',monospace;font-size:11px}
+.btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04)}
+footer{margin-top:14px;color:var(--muted);font-size:12px}
+.small{font-size:12px;color:var(--muted)}
+.pixel-ui{font-family:'Press Start 2P',monospace;font-size:11px}
+@media(max-width:900px){#gameContainer{flex-direction:column}.sidebar{width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div style="width:48px;height:48px;display:grid;place-items:center;background:linear-gradient(180deg,#ff7ab1,#ff4e91);border-radius:8px;color:white;font-family:'Press Start 2P',monospace">❤</div>
+  <div>
+    <h1>Pixel Love — Pour Sheryne</h1>
+    <div class="small">Fais avancer ton personnage pixelisé (ta photo pixellisée) et envoie-lui des cœurs en 8-bit 💖</div>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="card">
+    <label>Photo du joueur (toi) — PNG/JPG:</label>
+    <input id="playerImgInput" type="file" accept="image/*">
+    <div class="small">L'image sera pixellisée pour coller au style retro.</div>
+  </div>
+
+  <div class="card">
+    <label>Photo de Sheryne — PNG/JPG:</label>
+    <input id="targetImgInput" type="file" accept="image/*">
+  </div>
+
+  <div class="card">
+    <label>Paramètres rapides</label>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="startBtn" class="btn">DÉMARRER</button>
+      <button id="restartBtn" class="btn ghost">RÉINITIALISER</button>
+    </div>
+  </div>
+
+  <div class="card small pixel-ui">
+    <div>Contrôles: ←↑→↓ ou A W S D — Tir: Espace / Clic</div>
+    <div style="margin-top:6px">Objectif: atteindre Sheryne ou toucher son portrait 3 fois avec des cœurs.</div>
+  </div>
+</div>
+
+<div id="gameContainer">
+  <div id="gameArea" class="card">
+    <canvas id="gameCanvas" width="640" height="480"></canvas>
+    <footer>
+      <div class="small">Astuce: pour un rendu pixel parfait, ouvre en plein écran navigateur.</div>
+    </footer>
+  </div>
+
+  <aside class="sidebar">
+    <div class="card stats pixel-ui">
+      <div><strong>Vies:</strong> <span id="lives">3</span></div>
+      <div><strong>Coeurs envoyés:</strong> <span id="shots">0</span></div>
+      <div><strong>Touches sur Sheryne:</strong> <span id="hits">0</span> / 3</div>
+      <div><strong>Score:</strong> <span id="score">0</span></div>
+    </div>
+
+    <div class="card small pixel-ui" style="margin-top:12px">
+      <div>Vitesse: <input id="speedRange" type="range" min="1" max="6" value="3"></div>
+      <div style="margin-top:6px">Difficulté: <select id="difficulty"><option value="easy">FACILE</option><option value="normal" selected>NORMAL</option><option value="hard">DIFFICILE</option></select></div>
+    </div>
+  </aside>
+</div>
+</div>
+
+<script>
+// --- Canvas setup ---
+const displayCanvas=document.getElementById('gameCanvas');
+const dctx=displayCanvas.getContext('2d');
+const BUF_W=160, BUF_H=120;
+const buffer=document.createElement('canvas'); buffer.width=BUF_W; buffer.height=BUF_H;
+const bctx=buffer.getContext('2d');
+dctx.imageSmoothingEnabled=false;
+bctx.imageSmoothingEnabled=false;
+
+let SCALE=4;
+function resizeDisplay(){
+  const rect=displayCanvas.getBoundingClientRect();
+  displayCanvas.width=Math.max(320,Math.floor(rect.width));
+  displayCanvas.height=Math.max(240,Math.floor(rect.width*3/4));
+  SCALE=Math.floor(Math.min(displayCanvas.width/BUF_W, displayCanvas.height/BUF_H));
+}
+window.addEventListener('resize', resizeDisplay);
+resizeDisplay();
+
+// --- UI ---
+const playerImgInput=document.getElementById('playerImgInput');
+const targetImgInput=document.getElementById('targetImgInput');
+const startBtn=document.getElementById('startBtn');
+const restartBtn=document.getElementById('restartBtn');
+const livesEl=document.getElementById('lives');
+const shotsEl=document.getElementById('shots');
+const hitsEl=document.getElementById('hits');
+const scoreEl=document.getElementById('score');
+const speedRange=document.getElementById('speedRange');
+const difficultySel=document.getElementById('difficulty');
+
+// --- Sprites ---
+let playerSprite,targetSprite;
+function makeSpriteFromPattern(pattern,w,h,palette){
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const g=c.getContext('2d'); g.imageSmoothingEnabled=false;
+  for(let y=0;y<h;y++){ for(let x=0;x<w;x++){ const idx=pattern[y]?pattern[y][x]:0; g.fillStyle=palette[idx]||'transparent'; g.fillRect(x,y,1,1); }}
+  return c;
+}
+// Player default
+const playerPattern=[[0,0,1,1,1,1,1,1,1,1,0,0],[0,1,2,2,2,2,2,2,2,2,1,0],[1,2,3,3,3,3,3,3,3,3,2,1],[1,2,3,4,4,3,3,4,4,3,2,1],[1,2,3,4,4,3,3,4,4,3,2,1],[1,2,3,3,3,3,3,3,3,3,2,1],[1,2,2,3,3,3,3,3,3,2,2,1],[0,1,2,2,2,2,2,2,2,2,1,0],[0,0,1,1,1,1,1,1,1,1,0,0],[0,0,0,1,1,1,1,1,1,0,0,0],[0,0,0,0,1,1,1,1,0,0,0,0],[0,0,0,0,0,1,1,0,0,0,0,0]];
+const playerPalette=['#000000','#ffe7c6','#ffb3a7','#6b2b1a','#d46b55'];
+playerSprite=makeSpriteFromPattern(playerPattern,12,12,playerPalette);
+// Target default
+const targetPattern=[[0,0,1,1,1,1,1,1,1,1,1,1,1,0,0,0],[0,1,2,2,2,2,2,2,2,2,2,2,2,1,0,0],[1,2,3,3,3,3,3,3,3,3,3,3,3,2,1,0],[1,2,3,4,4,4,4,4,4,4,4,4,3,2,1,0],[1,2,3,4,5,5,5,5,5,5,5,4,3,2,1,0],[1,2,3,4,5,6,6,6,6,6,5,4,3,2,1,0],[1,2,3,4,5,6,7,7,7,6,5,4,3,2,1,0],[1,2,3,4,5,6,7,8,7,6,5,4,3,2,1,0],[1,2,3,4,5,6,7,7,7,6,5,4,3,2,1,0],[1,2,3,4,5,6,6,6,6,6,5,4,3,2,1,0],[1,2,3,4,5,5,5,5,5,5,5,4,3,2,1,0],[1,2,3,4,4,4,4,4,4,4,4,4,3,2,1,0],[1,2,3,3,3,3,3,3,3,3,3,3,3,2,1,0],[0,1,2,2,2,2,2,2,2,2,2,2,2,1,0,0],[0,0,1,1,1,1,1,1,1,1,1,1,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]];
+const targetPalette=['#000000','#fff2c6','#ffd6e0','#ff9dc4','#b84b83','#8a2a5e','#4a162d','#ffffff'];
+targetSprite=makeSpriteFromPattern(targetPattern,16,16,targetPalette);
+// Heart
+function makeHeartSprite(){ const pat=[[0,1,1,0,0,0],[1,1,1,1,0,0],[1,1,1,1,1,0],[0,1,1,1,1,0],[0,0,1,1,0,0],[0,0,0,0,0,0]]; return makeSpriteFromPattern(pat,6,6,['transparent','#ff5fa8']);}
+const heartSprite=makeHeartSprite();
+
+// --- Pixelation upload ---
+function pixelateImage(img,outW,outH){
+  const tmp=document.createElement('canvas'); tmp.width=outW; tmp.height=outH;
+  const g=tmp.getContext('2d'); g.imageSmoothingEnabled=false;
+  const ar=img.width/img.height, tar=outW/outH;
+  let sx=0, sy=0, sw=img.width, sh=img.height;
+  if(ar>tar){ sw=img.height*tar; sx=(img.width-sw)/2; } else { sh=img.width/tar; sy=(img.height-sh)/2; }
+  g.drawImage(img,sx,sy,sw,sh,0,0,outW,outH);
+  return tmp;
+}
+playerImgInput.addEventListener('change', e=>{ const f=e.target.files[0]; if(!f) return; const url=URL.createObjectURL(f); const im=new Image(); im.onload=()=>{ playerSprite=pixelateImage(im,12,12); URL.revokeObjectURL(url); }; im.src=url; });
+targetImgInput.addEventListener('change', e=>{ const f=e.target.files[0]; if(!f) return; const url=URL.createObjectURL(f); const im=new Image(); im.onload=()=>{ targetSprite=pixelateImage(im,16,16); URL.revokeObjectURL(url); }; im.src=url; });
+
+// --- Game state ---
+let gameRunning=false, keys={}, projectiles=[], obstacles=[], lastSpawn=0;
+const player={x:8,y:BUF_H/2-6,w:12,h:12,spd:3,lives:3};
+const target={x:BUF_W-28,y:BUF_H/2-8,w:16,h:16};
+let shots=0,hits=0,score=0;
+let hitEffects=[]; // cœurs qui pulsent
+
+// Controls
+window.addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true; if(e.key===' '){ e.preventDefault(); shoot(); } });
+window.addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
+displayCanvas.addEventListener('click', e=>{ const rect=displayCanvas.getBoundingClientRect(); const cx=(e.clientX-rect.left)/SCALE; const cy=(e.clientY-rect.top)/SCALE; shoot({x:cx,y:cy}); });
+
+// Helpers
+function boxIntersects(a,b){ return !(a.x>a.x+a.w || a.x+a.w<b.x || a.y>a.y+a.h || a.y+a.h<b.y); }
+function updateHUD(){ livesEl.textContent=player.lives; shotsEl.textContent=shots; hitsEl.textContent=hits; scoreEl.textContent=score; }
+
+// --- Game functions ---
+function startGame(){ projectiles=[]; obstacles=[]; player.lives=3; player.x=8; player.y=BUF_H/2-6; shots=0; hits=0; score=0; hitEffects=[]; gameRunning=true; lastSpawn=performance.now(); updateHUD(); requestAnimationFrame(loop);}
+startBtn.addEventListener('click',startGame);
+restartBtn.addEventListener('click',()=>{ gameRunning=false; startGame(); });
+
+function shoot(pos){ if(!gameRunning) return; const sx=player.x+player.w, sy=player.y+player.h/2; let dx=1, dy=0; if(pos){ const ang=Math.atan2(pos.y-sy,pos.x-sx); dx=Math.cos(ang); dy=Math.sin(ang); } projectiles.push({x:sx,y:sy,dx:dx*4,dy:dy*4,life:200}); shots++; score+=2; updateHUD(); }
+
+function spawnObstacle(){ const h=6+Math.floor(Math.random()*18); const y=Math.floor(Math.random()*(BUF_H-h-4)); obstacles.push({x:-10,y,h,w:6+Math.floor(Math.random()*10)}); }
+
+function gameOver(win){ gameRunning=false; setTimeout(()=>{ alert(win?`BRAVO ! Tu as atteint Sheryne ❤️\nScore: ${score}`:`Jeu terminé... réessaye pour Sheryne !\nScore: ${score}`); },80); }
+
+function update(){
+  const spd=Number(speedRange.value);
+  if(keys['arrowleft']||keys['a']) player.x-=spd;
+  if(keys['arrowright']||keys['d']) player.x+=spd;
+  if(keys['arrowup']||keys['w']) player.y-=spd;
+  if(keys['arrowdown']||keys['s']) player.y+=spd;
+  player.x=Math.max(0,Math.min(BUF_W-player.w,player.x));
+  player.y=Math.max(0,Math.min(BUF_H-player.h,player.y));
+
+  // Projectiles
+  for(let i=projectiles.length-1;i>=0;i--){
+    const p=projectiles[i];
+    p.x+=p.dx; p.y+=p.dy; p.life--;
+    if(p.life<=0) projectiles.splice(i,1);
+    const tbox={x:target.x,y:target.y,w:target.w,h:target.h};
+    if(boxIntersects(p,tbox)){
+      projectiles.splice(i,1); hits++; score+=25; updateHUD();
+      // Ajout des cœurs pulsants
+      for(let j=0;j<3;j++){
+        hitEffects.push({x:target.x+target.w/2, y:target.y+target.h/2, size:1, life:15});
+      }
+      if(hits>=3) gameOver(true);
+    }
+  }
+
+  // Obstacles
+  if(performance.now()-lastSpawn>1400){ spawnObstacle(); lastSpawn=performance.now(); }
+  for(let i=obstacles.length-1;i>=0;i--){
+    const o=obstacles[i]; o.x+=0.9;
+    if(o.x<-40) obstacles.splice(i,1);
+    if(boxIntersects(player,o)){ player.lives--; score=Math.max(0,score-10); updateHUD(); player.x=8; player.y=BUF_H/2-6; obstacles.splice(i,1); if(player.lives<=0) gameOver(false); }
+  }
+
+  // Player reaching target
+  const pcx=player.x+player.w/2, pcy=player.y+player.h/2, tcx=target.x+target.w/2, tcy=target.y+target.h/2;
+  if(Math.sqrt((pcx-tcx)**2+(pcy-tcy)**2)<8) gameOver(true);
+
+  // Update hit effects
+  for(let i=hitEffects.length-1;i>=0;i--){ hitEffects[i].life--; hitEffects[i].size+=0.2; if(hitEffects[i].life<=0) hitEffects.splice(i,1); }
+}
+
+function render(){
+  bctx.fillStyle='#071229'; bctx.fillRect(0,0,BUF_W,BUF_H);
+  for(let i=0;i<30;i++){ const x=Math.random()*BUF_W,y=Math.random()*BUF_H; bctx.fillStyle=(Math.random()<0.5?'#112233':'#0a2a3a'); bctx.fillRect(x,y,1,1); }
+
+  target.x=BUF_W-28; target.y=Math.floor(BUF_H/2-target.h/2);
+  if(targetSprite) bctx.drawImage(targetSprite,target.x,target.y,target.w,target.h);
+
+  for(const o of obstacles){ bctx.fillStyle='#1f2a36'; bctx.fillRect(o.x,o.y,o.w,o.h); }
+
+  bctx.drawImage(playerSprite,player.x,player.y,player.w,player.h);
+  for(const p of projectiles){ bctx.drawImage(heartSprite,p.x-3,p.y-3,6,6); }
+
+  // Draw hit effects
+  for(const e of hitEffects){ const s=6*e.size; bctx.drawImage(heartSprite,e.x-s/2,e.y-s/2,s,s); }
+
+  // Scale to display
+  const sw=BUF_W*SCALE, sh=BUF_H*SCALE, dx=Math.floor((displayCanvas.width-sw)/2), dy=Math.floor((displayCanvas.height-sh)/2);
+  dctx.fillStyle='#050615'; dctx.fillRect(0,0,displayCanvas.width,displayCanvas.height);
+  dctx.imageSmoothingEnabled=false;
+  dctx.drawImage(buffer,0,0,BUF_W,BUF_H,dx,dy,sw,sh);
+}
+
+function loop(){ if(!gameRunning) return; update(); render(); requestAnimationFrame(loop); }
+
+// Initial render
+render();
+</script>
+</body>
+</html>
